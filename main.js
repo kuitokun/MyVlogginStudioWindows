@@ -347,6 +347,20 @@ ipcMain.handle('save-video-dialog', async (_e, name) => {
   const r = await dialog.showSaveDialog(win, { title: 'Exportar video', defaultPath: path.join(app.getPath('videos'), name + '.mp4'), filters: [{ name: 'Video MP4', extensions: ['mp4'] }] });
   return r.canceled ? null : r.filePath;
 });
+// still images: the page can only write to a path the person just chose in the save dialog
+const imageTargets = new Set();
+ipcMain.handle('save-image-dialog', async (_e, name, fmt) => {
+  const jpg = fmt === 'jpg';
+  const r = await dialog.showSaveDialog(win, { title: 'Guardar imagen', defaultPath: path.join(app.getPath('pictures'), name + (jpg ? '.jpg' : '.png')),
+    filters: [jpg ? { name: 'Imagen JPG', extensions: ['jpg', 'jpeg'] } : { name: 'Imagen PNG', extensions: ['png'] }] });
+  if (r.canceled || !r.filePath) return null;
+  imageTargets.add(r.filePath); return r.filePath;
+});
+ipcMain.handle('write-image', async (_e, file, bytes) => {
+  if (!imageTargets.has(file)) return false;
+  imageTargets.delete(file);
+  try { await fs.promises.writeFile(file, Buffer.from(bytes)); return true; } catch { return false; }
+});
 ipcMain.handle('save-project', async (_e, json, current, name) => {
   let file = current;
   if (!file) {

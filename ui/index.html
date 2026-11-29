@@ -285,6 +285,7 @@ kbd{font-family:var(--f-mono);font-size:11px;background:var(--panel3);border:1px
         <button class="tbtn" id="toEnd" title="Ir al final (Fin)" aria-label="Ir al final"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
       </div>
       <span class="aspect-pill" id="aspectPill">16:9</span>
+      <button class="tbtn" id="stillBtn" title="Guardar este cuadro como imagen" aria-label="Guardar este cuadro como imagen" style="width:auto;padding:0 8px;gap:6px;display:flex;align-items:center;font-size:12px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Cuadro</span></button>
       <button class="tbtn" id="extBtn" title="Vista previa en otra pantalla" aria-label="Vista previa en otra pantalla" style="width:auto;padding:0 8px;gap:6px;display:flex;align-items:center;font-size:12px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="13" height="10" rx="1.5"/><path d="M6 18h5M8.5 14v4"/><path d="M17 8h4v10h-8v-2"/></svg><span id="extLbl">Otra pantalla</span></button>
     </div>
   </section>
@@ -332,13 +333,19 @@ kbd{font-family:var(--f-mono);font-size:11px;background:var(--panel3);border:1px
   <div class="sheet" role="dialog" aria-labelledby="expTitle">
     <h2 id="expTitle">Exportar video</h2>
     <div id="expSetup" style="display:grid;gap:14px">
+      <div class="f"><span>Qué exportar</span>
+        <div class="seg" id="expKind"><button data-kind="video" class="on">Video</button><button data-kind="image">Imagen de este cuadro</button></div>
+      </div>
       <div class="f"><span>Resolución</span>
         <div class="seg" id="expQ"><button data-q="720">720p</button><button data-q="1080" class="on">1080p</button><button data-q="1440">2K</button><button data-q="2160">4K</button></div>
       </div>
-      <div class="f"><span>Cuadros por segundo</span>
+      <div class="f" id="expImgRow" hidden><span>Formato de imagen</span>
+        <div class="seg" id="expImgFmt"><button data-ifmt="png" class="on">PNG (sin pérdida)</button><button data-ifmt="jpg">JPG (más liviano)</button></div>
+      </div>
+      <div class="f" id="expFpsRow"><span>Cuadros por segundo</span>
         <div class="seg" id="expFps"><button data-fps="24">24</button><button data-fps="30" class="on">30</button><button data-fps="60">60</button></div>
       </div>
-      <div class="f"><span>Calidad</span>
+      <div class="f" id="expQualRow"><span>Calidad</span>
         <div class="seg" id="expQual"><button data-ql="alta">Alta</button><button data-ql="muyalta" class="on">Muy alta</button><button data-ql="maxima">Máxima</button></div>
       </div>
       <p id="expNote"></p>
@@ -352,6 +359,7 @@ kbd{font-family:var(--f-mono);font-size:11px;background:var(--panel3);border:1px
     </div>
     <div id="expDone" hidden style="display:grid;gap:12px">
       <video id="expVideo" controls playsinline></video>
+      <img id="expImg" alt="Imagen exportada" hidden style="width:100%;border-radius:10px;background:#000">
       <p id="expInfo"></p>
       <p id="expPath" class="tc" style="overflow-wrap:anywhere"></p>
       <div class="btns"><button class="btn" data-close>Cerrar</button><button class="btn primary" id="expReveal">Mostrar en la carpeta</button></div>
@@ -608,7 +616,7 @@ function drawMarker(c,lt,dur){
   ctx.fillStyle='rgba(245,184,61,.25)';ctx.beginPath();ctx.arc(Fx,Fy,14*u,0,7);ctx.fill();ctx.stroke();
   ctx.beginPath();ctx.moveTo(Fx-22*u,Fy);ctx.lineTo(Fx-8*u,Fy);ctx.moveTo(Fx+8*u,Fy);ctx.lineTo(Fx+22*u,Fy);ctx.moveTo(Fx,Fy-22*u);ctx.lineTo(Fx,Fy-8*u);ctx.moveTo(Fx,Fy+8*u);ctx.lineTo(Fx,Fy+22*u);ctx.stroke();ctx.restore();
 }
-function filterStr(c){let s=FILTERS[c.filter]?.[1]||'';if(c.bright)s+=` brightness(${1+c.bright/100})`;if(c.contrast)s+=` contrast(${1+c.contrast/100})`;if(c.sat)s+=` saturate(${1+c.sat/100})`;return s.trim()||'none'}
+function filterStr(c){let s=(nightFilter(c)+' '+(FILTERS[c.filter]?.[1]||'')).trim();if(c.bright)s+=` brightness(${1+c.bright/100})`;if(c.contrast)s+=` contrast(${1+c.contrast/100})`;if(c.sat)s+=` saturate(${1+c.sat/100})`;return s.trim()||'none'}
 
 /* ---------- project ---------- */
 function newProj(){return{aspect:'16:9',bg:'#000000',video:[],text:[],audio:[],tracks:{video:1,text:1,audio:1}}}
@@ -1288,6 +1296,65 @@ function markChange(e){if(!e.target.dataset.mk)return false;if(pendM!=null){comm
 
 function cloneMarks(ms){return ms.map(m=>({...m,id:uid('k'),keys:m.keys.map(k=>({...k}))}))}
 
+/* ---------- light and scene (night and day): black point, noise, shadows, highlights and sharpness (SVG filters on the canvas; work offline) ---------- */
+let NF_SVG=null;const NF_DONE=new Set();
+const NIGHT_KEYS=['nBlack','nDenoise','nShadow','nHigh','nSharp'];
+const NIGHT_PRESETS={off:['Apagado',{nShadow:0,nHigh:0,nBlack:0,nDenoise:0,nSharp:0}],
+  suave:['Noche suave',{bright:0,nShadow:35,nHigh:15,nBlack:5,nDenoise:20,nSharp:10}],fuerte:['Noche fuerte',{bright:0,nShadow:70,nHigh:30,nBlack:12,nDenoise:45,nSharp:25}],chapa:['Leer chapas',{bright:0,nShadow:55,nHigh:40,nBlack:8,nDenoise:15,nSharp:45}],
+  sol:['Sol fuerte',{bright:0,nShadow:20,nHigh:60,nBlack:0,nDenoise:0,nSharp:10}],contraluz:['Contraluz',{bright:0,nShadow:55,nHigh:50,nBlack:0,nDenoise:10,nSharp:10}],nublado:['Día nublado',{bright:0,nShadow:0,nHigh:0,nBlack:10,nDenoise:0,nSharp:15,contrast:12,sat:20}]};
+function nightOn(c){return NIGHT_KEYS.some(k=>+(c[k]||0)>0)}
+function nightFilter(c){
+  if(!nightOn(c))return '';
+  const k=Math.max(.35,cv.width/1920),sh=+(c.nShadow||0),hl=+(c.nHigh||0),bl=+(c.nBlack||0),dn=+(c.nDenoise||0),sp=+(c.nSharp||0);
+  const e=+(1/(1+sh/100*1.6)).toFixed(3),b=bl/100*.18,slope=+(1/(1-b)).toFixed(4),icpt=+(-b/(1-b)).toFixed(4);
+  const sd=+(dn/100*1.8*k).toFixed(2),mix=+(dn/100*.75).toFixed(3),a=+(sp/100*.9).toFixed(3);
+  const id='nf'+[bl,dn,sh,hl,sp,Math.round(k*100)].join('_');
+  if(!NF_DONE.has(id)){
+    if(!NF_SVG){NF_SVG=document.createElementNS('http://www.w3.org/2000/svg','svg');NF_SVG.setAttribute('width','0');NF_SVG.setAttribute('height','0');NF_SVG.setAttribute('aria-hidden','true');NF_SVG.style.cssText='position:absolute;width:0;height:0;overflow:hidden';document.body.appendChild(NF_SVG)}
+    const fn=(t,attrs)=>['R','G','B'].map(ch=>`<feFunc${ch} type="${t}" ${attrs}/>`).join('');
+    let h=`<filter id="${id}" color-interpolation-filters="sRGB">`,last='SourceGraphic';
+    if(bl>0){h+=`<feComponentTransfer in="${last}" result="lv">${fn('linear',`slope="${slope}" intercept="${icpt}"`)}</feComponentTransfer>`;last='lv'}
+    if(dn>0){h+=`<feGaussianBlur in="${last}" stdDeviation="${sd}" result="bl"/><feComposite in="bl" in2="${last}" operator="arithmetic" k1="0" k2="${mix}" k3="${+(1-mix).toFixed(3)}" k4="0" result="dn"/>`;last='dn'}
+    if(sh>0||hl>0){ // one tone curve: shadows go up, upper tones come down a bit, black stays black and white stays white
+      const tv=[];for(let i=0;i<=32;i++){const x=i/32;let y=Math.pow(x,e);if(hl>0&&y>.45)y-=hl/100*.2*Math.sin(Math.PI*(y-.45)/.55);tv.push(+clamp(y,0,1).toFixed(4))}
+      h+=`<feComponentTransfer in="${last}" result="gm">${fn('table',`tableValues="${tv.join(' ')}"`)}</feComponentTransfer>`;last='gm'}
+    if(sp>0){h+=`<feConvolveMatrix in="${last}" order="3" kernelMatrix="0 ${-a} 0 ${-a} ${+(1+4*a).toFixed(3)} ${-a} 0 ${-a} 0" divisor="1" edgeMode="duplicate" preserveAlpha="true" result="sp"/>`;last='sp'}
+    NF_SVG.insertAdjacentHTML('beforeend',h+'</filter>');NF_DONE.add(id);
+  }
+  return `url(#${id})`;
+}
+// look at the current frame and pick values that light up a dark scene
+function nightAuto(c){
+  const keep={};for(const k of[...NIGHT_KEYS,'bright'])keep[k]=c[k];for(const k of NIGHT_KEYS)c[k]=0;c.bright=0;render();
+  const t=document.createElement('canvas');t.width=160;t.height=90;const x=t.getContext('2d',{willReadFrequently:true});x.drawImage(cv,0,0,160,90);
+  const d=x.getImageData(0,0,160,90).data,H=new Array(256).fill(0);let n=0;
+  for(let i=0;i<d.length;i+=4){H[Math.min(255,Math.round(.2126*d[i]+.7152*d[i+1]+.0722*d[i+2]))]++;n++}
+  const pct=p=>{let s=0;for(let v=0;v<256;v++){s+=H[v];if(s>=p*n)return v/255}return 1};
+  const lo=pct(.01),md=pct(.5),hi=pct(.995),clip=H.slice(248).reduce((a,v)=>a+v,0)/n;
+  if(hi<.03){Object.assign(c,keep);render();return null} // the frame isn't on screen yet: change nothing
+  const b=Math.min(.18,Math.max(0,lo-.01));c.nBlack=Math.round(b/.18*100);
+  const m=Math.max(.01,(md-b)/(1-b));let e=Math.log(.28)/Math.log(m);e=clamp(e,1/(1+.7*1.6),1);c.nShadow=Math.round((1/e-1)/1.6*100); // middle grey lands a bit under half: lighter, still looks like night
+  const hm=Math.pow(Math.max(.01,(hi-b)/(1-b)),e);c.bright=Math.round(clamp((.92/hm-1)*100,0,60));
+  if(clip>.02){c.nHigh=Math.round(clamp(clip*900,25,70));c.bright=0} // sky or headlights burned: bring the upper tones down instead of brightening
+  c.nDenoise=Math.max(+keep.nDenoise||0,md<.2?35:md<.35?20:0);c.nSharp=Math.max(+keep.nSharp||0,c.nShadow>0?15:0);
+  return c.nShadow||c.nBlack||c.bright||c.nHigh;
+}
+function nightPanel(c){
+  const cur=Object.entries(NIGHT_PRESETS).find(([,[,v]])=>NIGHT_KEYS.every(k=>(+(c[k]||0))===v[k]))?.[0]||'';
+  return `<div class="f"><span>Luz y escena</span><div class="seg">${Object.entries(NIGHT_PRESETS).map(([k,[l]])=>`<button type="button" data-nset="${k}" class="${cur===k?'on':''}">${l}</button>`).join('')}<button type="button" data-act="nauto">Automático</button></div></div>`
+    +`<p class="hint" style="margin:0">De noche levanta las sombras sin quemar los faroles, limpia el grano y marca los bordes (<b>Leer chapas</b> prioriza la nitidez). De día baja las luces altas para recuperar cielo y autos blancos. <b>Automático</b> mira el cuadro actual y elige por vos.</p>`
+    +`<div class="row2">`+rng('Levantar sombras','nShadow',+(c.nShadow||0),0,100,1,1,'int')+rng('Bajar luces altas','nHigh',+(c.nHigh||0),0,100,1,1,'int')+`</div>`+rng('Negros más limpios','nBlack',+(c.nBlack||0),0,100,1,1,'int')
+    +`<div class="row2">`+rng('Quitar grano','nDenoise',+(c.nDenoise||0),0,100,1,1,'int')+rng('Nitidez','nSharp',+(c.nSharp||0),0,100,1,1,'int')+`</div>`;
+}
+function nightClick(e){
+  const c=getSel();if(!c||S.sel?.type!=='video')return false;
+  const p=e.target.closest('[data-nset]');
+  if(p){const prev=snap();Object.assign(c,NIGHT_PRESETS[p.dataset.nset][1]);commit(prev);renderInsp();return true}
+  const a=e.target.closest('[data-act="nauto"]');
+  if(a){const prev=snap();const did=nightAuto(c);commit(prev);renderInsp();toast(did===null?'No pude leer este cuadro todavía; esperá un segundo y probá de nuevo':did?'Listo: ajustado según este cuadro':'Este cuadro ya se ve bien; no hizo falta cambiar nada');return true}
+  return false;
+}
+
 /* ---------- inspector ---------- */
 function rng(label,k,val,min,max,step,mul,fmt){const shown=fmtOut(val,fmt);return`<label class="f"><span>${label}<output>${shown}</output></span><input type="range" id="f-${k}" data-k="${k}" data-mul="${mul}" data-fmt="${fmt}" min="${min}" max="${max}" step="${step}" value="${val*mul}"></label>`}
 function fmtOut(v,f){return f==='f1'?(+v).toFixed(1):f==='deg'?Math.round(v)+'°':f==='pct'?Math.round(v*100)+'%':f==='x'?(+v).toFixed(2)+'x':f==='s'?(+v).toFixed(1)+' s':f==='int'?Math.round(v)+'':f==='sgn'?(v>0?'+':'')+Math.round(v):String(v)}
@@ -1333,6 +1400,7 @@ function videoPanel(c){
   if(on('color')){
   h+=`<div class="sec"><div class="st">Filtros</div><div class="fxgrid">${Object.entries(FILTERS).map(([k,[l,f]])=>`<button type="button" class="fx${c.filter===k?' on':''}" data-set="filter" data-v="${k}"><i style="background:${th};background-size:cover;filter:${f||'none'}"></i>${l}</button>`).join('')}</div>`;
   h+=rng('Brillo','bright',c.bright,-60,60,1,1,'sgn')+rng('Contraste','contrast',c.contrast,-60,60,1,1,'sgn')+rng('Saturación','sat',c.sat,-100,100,1,1,'sgn')+`</div>`;
+  h+=`<div class="sec">`+nightPanel(c)+`</div>`;
   }
   const cd=vdur(c);
   if(on('zoom')){
@@ -1407,6 +1475,7 @@ insp.addEventListener('change',e=>{if(markChange(e))return;if(e.target.dataset.s
 insp.addEventListener('click',e=>{
   const tb=e.target.closest('[data-itab]');if(tb){S.inspTab=tb.dataset.itab;try{localStorage.setItem('tijera-itab',S.inspTab)}catch(err){}renderInsp();return}
   if(markClick(e))return;
+  if(nightClick(e))return;
   const b=e.target.closest('[data-set]');
   if(b){const o=targetObj(),prev=snap();let v=b.dataset.v;if(b.dataset.num)v=parseFloat(v);
     if(b.dataset.set==='aspect'){S.proj.aspect=v;applyAspect()}else o[b.dataset.set]=v;
@@ -1489,7 +1558,7 @@ let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('sh
 window.addEventListener('resize',()=>renderTimeline());
 
 /* ---------- export (frame by frame through FFmpeg) ---------- */
-let expQ=1080,expFps=30,expQual='muyalta',cancelled=false,lastOut='';const expFrames=new Map();
+let expQ=1080,expFps=30,expQual='muyalta',cancelled=false,lastOut='',expKind='video',expImgFmt='png';const expFrames=new Map();
 try{const q=localStorage.getItem('tijera-quality');if(['alta','muyalta','maxima'].includes(q))expQual=q}catch(e){}
 const QUAL={alta:['Alta','archivos más livianos, ideal para redes'],muyalta:['Muy alta','casi sin pérdida visible, recomendada para YouTube'],maxima:['Máxima','prácticamente igual al original; archivos grandes y exportación más lenta']};
 const modal=$('#expModal'),QLBL={720:'720p',1080:'1080p',1440:'2K',2160:'4K'};
@@ -1497,7 +1566,7 @@ function showStep(s){$('#expSetup').hidden=s!=='setup';$('#expRun').hidden=s!=='
 function expDims(){const[w,h]=ASPECTS[S.proj.aspect],k=expQ/Math.min(w,h);return[Math.round(w*k/2)*2,Math.round(h*k/2)*2]}
 function expNote(){const[w,h]=expDims(),N=Math.max(1,Math.round(total()*expFps));$('#expQual').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.ql===expQual));$('#expNote').textContent=`${w} × ${h} px · ${expFps} fps · MP4 (H.264) · ${N} cuadros. Calidad ${QUAL[expQual][0]}: ${QUAL[expQual][1]}. El bitrate se ajusta solo al detalle y movimiento de cada escena, así que las tomas de acción reciben más.`}
 const fmtETA=s=>!isFinite(s)?'…':s<60?Math.ceil(s)+' s':Math.floor(s/60)+' min '+String(Math.round(s%60)).padStart(2,'0')+' s';
-$('#exportBtn').addEventListener('click',()=>{if(total()<.1){toast('Agregá algo a la línea de tiempo antes de exportar');return}if(pending.size){toast('Esperá a que terminen de prepararse los archivos');return}setPlaying(false);showStep('setup');expNote();modal.hidden=false});
+$('#exportBtn').addEventListener('click',()=>{setExpKind('video');if(total()<.1){toast('Agregá algo a la línea de tiempo antes de exportar');return}if(pending.size){toast('Esperá a que terminen de prepararse los archivos');return}setPlaying(false);showStep('setup');expNote();modal.hidden=false});
 modal.addEventListener('click',e=>{if(e.target.closest('[data-close]'))modal.hidden=true});
 $('#expQ').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(!b)return;expQ=+b.dataset.q;$('#expQ').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));expNote()});
 $('#expQual').addEventListener('click',e=>{const b=e.target.closest('[data-ql]');if(!b)return;expQual=b.dataset.ql;try{localStorage.setItem('tijera-quality',expQual)}catch(err){}expNote()});
@@ -1513,7 +1582,40 @@ function audioSegments(){
   return segs;
 }
 function endExport(){S.exporting=false;SCALE=baseScale();applyAspect()}
+function setExpKind(k){expKind=k;$('#expKind').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));
+  const img=k==='image';$('#expImgRow').hidden=!img;$('#expFpsRow').hidden=img;$('#expQualRow').hidden=img;
+  $('#expTitle').textContent=img?'Exportar imagen':'Exportar video';$('#expGo').textContent=img?'Elegir dónde guardar la imagen':'Elegir dónde guardar y exportar';expNote()}
+$('#expKind').addEventListener('click',e=>{const b=e.target.closest('[data-kind]');if(b)setExpKind(b.dataset.kind)});
+$('#expImgFmt').addEventListener('click',e=>{const b=e.target.closest('[data-ifmt]');if(!b)return;expImgFmt=b.dataset.ifmt;$('#expImgFmt').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))});
+$('#stillBtn').addEventListener('click',()=>{if(total()<.1){toast('Agregá algo a la línea de tiempo primero');return}setPlaying(false);setExpKind('image');showStep('setup');modal.hidden=false});
+// one frame, read from the original file at full resolution, with every edit, filter and text applied
+async function exportStill(){
+  const t=S.time,[w,h]=expDims(),stamp=fmtTC(t).replace(/[:.]/g,'-');
+  const name=(($('#projName').value||'cuadro').replace(/[\\/:*?"<>|]/g,'').trim()||'cuadro')+' '+stamp;
+  const out=await desk.saveImageDialog(name,expImgFmt);if(!out)return;
+  setPlaying(false);const keepSel=S.sel;S.sel=null;
+  S.exporting=true;cv.width=w;cv.height=h;SCALE=w/ASPECTS[S.proj.aspect][0];
+  $('#expBar').style.width='30%';$('#expTime').textContent='Leyendo el cuadro del archivo original…';showStep('run');
+  let ok=false,err='';
+  try{
+    for(const v of videosAt(t)){const m=S.media.get(v.clip.mediaId);if(!m||m.kind!=='video')continue;
+      const rid=uid('r');await desk.readerOpen(rid,{path:m.path,in:v.local,out:v.local+.05,speed:1,fps:30,w,h,quality:'maxima'});
+      const buf=await desk.readerNext(rid);desk.readerClose(rid);
+      if(buf){try{expFrames.set(v.clip.id,await createImageBitmap(new Blob([buf],{type:'image/jpeg'})))}catch(e){}}
+      if(!expFrames.has(v.clip.id))await waitFrame(m.el,v.local)}
+    S.time=t;render();$('#expBar').style.width='80%';
+    const blob=await new Promise(r=>cv.toBlob(r,expImgFmt==='png'?'image/png':'image/jpeg',.95));
+    ok=await desk.writeImage(out,new Uint8Array(await blob.arrayBuffer()));
+  }catch(e){console.error(e);err=String(e.message||e)}
+  for(const b of expFrames.values())try{b.close()}catch(e){}expFrames.clear();
+  endExport();S.time=t;S.sel=keepSel;render();
+  if(!ok){modal.hidden=true;toast('No se pudo guardar la imagen'+(err?': '+err:''));return}
+  lastOut=out;$('#expVideo').hidden=true;$('#expImg').hidden=false;$('#expImg').src=mediaURL(out)+'&t='+Date.now();
+  $('#expInfo').textContent=`Imagen ${w} × ${h} · ${expImgFmt.toUpperCase()} · cuadro en ${fmtTC(t)}`;$('#expPath').textContent=out;showStep('done');
+}
 $('#expGo').addEventListener('click',async()=>{
+  if(expKind==='image'){await exportStill();return}
+  $('#expVideo').hidden=false;$('#expImg').hidden=true;
   const name=($('#projName').value||'video').replace(/[\\/:*?"<>|]/g,'').trim()||'video';
   const out=await desk.saveVideoDialog(name);if(!out)return;
   const fps=expFps,N=Math.max(1,Math.round(total()*fps)),[w,h]=expDims();

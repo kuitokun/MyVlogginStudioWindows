@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('desk', {
   openFiles: () => ipcRenderer.invoke('open-files'),
   pathFor: file => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   saveVideoDialog: name => ipcRenderer.invoke('save-video-dialog', name),
+  saveImageDialog: (name, fmt) => ipcRenderer.invoke('save-image-dialog', name, fmt),
+  writeImage: (file, bytes) => ipcRenderer.invoke('write-image', file, bytes),
   saveProject: (json, current, name) => ipcRenderer.invoke('save-project', json, current, name),
   openProject: () => ipcRenderer.invoke('open-project'),
   exists: p => ipcRenderer.invoke('exists', p),
