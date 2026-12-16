@@ -36,5 +36,10 @@ contextBridge.exposeInMainWorld('desk', {
   exportFrame: buf => ipcRenderer.invoke('export-frame', buf),
   exportEnd: () => ipcRenderer.invoke('export-end'),
   exportCancel: () => ipcRenderer.invoke('export-cancel'),
+  resList: () => ipcRenderer.invoke('res-list'),
+  resPickFolder: () => ipcRenderer.invoke('res-pick-folder'),
+  resOpenFolder: sub => ipcRenderer.invoke('res-open-folder', sub),
+  resThumb: p => ipcRenderer.invoke('res-thumb', p),
+  resAddFiles: files => ipcRenderer.invoke('res-add-files', files),
   platform: process.platform
 });

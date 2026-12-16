@@ -30,6 +30,12 @@
       "target": "zip",
       "icon": "build/icon.ico"
     },
+    "extraResources": [
+      {
+        "from": "recursos",
+        "to": "recursos"
+      }
+    ],
     "directories": {
       "output": "dist"
     },

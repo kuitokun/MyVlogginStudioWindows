@@ -384,6 +384,108 @@ ipcMain.handle('freeze-frame', async (_e, file, t) => {
   await run(FFMPEG, ['-v', 'error', '-y', '-ss', Math.max(0, t).toFixed(3), '-i', file, '-frames:v', '1', '-update', '1', '-pix_fmt', 'rgb24', out]);
   return out;
 });
+/* ---------- resources: the pack that comes with the app + the user's own folder of memes, sounds and clips ---------- */
+const RES_BUILTIN = () => app.isPackaged ? path.join(process.resourcesPath, 'recursos') : path.join(__dirname, 'recursos');
+const RES_SUB = { videos: 'Videos', memes: 'Memes e imágenes', stickers: 'Stickers', sonidos: 'Sonidos' };
+const RES_EXT = {
+  video: ['mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi'], gif: ['gif'],
+  image: ['jpg', 'jpeg', 'png', 'webp', 'bmp'], audio: ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac']
+};
+function resDefaultFolder() { return path.join(app.getPath('documents'), 'MyVloggingStudio Recursos'); }
+function resFolder() { return getSettings().resFolder || resDefaultFolder(); }
+function resPrepare(dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const sub of Object.values(RES_SUB)) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+    const readme = path.join(dir, 'LEEME.txt');
+    if (!fs.existsSync(readme)) fs.writeFileSync(readme,
+      'Carpeta de recursos de MyVloggingStudio\r\n\r\n' +
+      'Poné acá tus memes, reacciones, sonidos y clips. Aparecen solos en la pestaña Recursos del programa.\r\n\r\n' +
+      '  Videos            -> clips de reacción (mp4, mov, webm...). Los de fondo verde se recortan solos.\r\n' +
+      '  Memes e imágenes  -> fotos, capturas y GIFs.\r\n' +
+      '  Stickers          -> PNG con fondo transparente.\r\n' +
+      '  Sonidos           -> efectos y audios (mp3, wav, m4a...).\r\n\r\n' +
+      'Podés crear subcarpetas adentro para ordenarlos: el nombre de la subcarpeta se usa como etiqueta.\r\n', 'utf8');
+    return true;
+  } catch { return false; }
+}
+function resCategory(rel, ext) {
+  const top = rel.split(/[\\/]/)[0].toLowerCase();
+  const isImg = RES_EXT.image.includes(ext), isVid = RES_EXT.video.includes(ext), isAud = RES_EXT.audio.includes(ext), isGif = ext === 'gif';
+  if (!isImg && !isVid && !isAud && !isGif) return null;
+  if (isAud) return 'sonidos';
+  if (/sticker/.test(top) && (isImg || isGif)) return 'stickers';
+  if (/video|clip|reacc/.test(top) && (isVid || isGif)) return 'videos';
+  if (isVid) return 'videos';
+  return 'memes';
+}
+function resScan(dir, own) {
+  const out = [];
+  const walk = (d, depth) => {
+    let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (out.length >= 3000) return;
+      if (e.name.startsWith('.') || e.name.startsWith('~$')) continue;
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) { if (depth < 4) walk(full, depth + 1); continue; }
+      const ext = path.extname(e.name).slice(1).toLowerCase(), rel = path.relative(dir, full);
+      const cat = resCategory(rel, ext); if (!cat) continue;
+      const parts = rel.split(/[\\/]/); const tag = parts.length > 2 ? parts[parts.length - 2] : '';
+      let st; try { st = fs.statSync(full); } catch { continue; }
+      out.push({ path: full, name: path.basename(e.name, path.extname(e.name)), ext, cat, tag, own, size: st.size, mtime: st.mtimeMs, gif: ext === 'gif' });
+    }
+  };
+  walk(dir, 0);
+  return out;
+}
+ipcMain.handle('res-list', () => {
+  const folder = resFolder(), ok = resPrepare(folder);
+  const own = ok ? resScan(folder, true) : [];
+  const builtIn = resScan(RES_BUILTIN(), false);
+  return { folder, ok, isDefault: folder === resDefaultFolder(), own, builtIn };
+});
+ipcMain.handle('res-pick-folder', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Elegí tu carpeta de recursos', defaultPath: resFolder(), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const s = { ...getSettings(), resFolder: r.filePaths[0] };
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2)); } catch {}
+  resPrepare(r.filePaths[0]);
+  return r.filePaths[0];
+});
+ipcMain.handle('res-open-folder', async (_e, sub) => {
+  const dir = sub && RES_SUB[sub] ? path.join(resFolder(), RES_SUB[sub]) : resFolder();
+  resPrepare(resFolder());
+  return shell.openPath(dir);
+});
+// small preview picture for videos and GIFs, made once and kept
+ipcMain.handle('res-thumb', async (_e, file) => {
+  try {
+    const st = fs.statSync(file);
+    const d = path.join(app.getPath('userData'), 'miniaturas'); fs.mkdirSync(d, { recursive: true });
+    const out = path.join(d, crypto.createHash('sha1').update(file + '|' + st.size + '|' + st.mtimeMs).digest('hex').slice(0, 16) + '.jpg');
+    if (fs.existsSync(out)) return out;
+    let ss = '0.4';
+    try { const j = JSON.parse(await run(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', file])); const du = parseFloat(j.format.duration); if (du > 0) ss = Math.min(du * 0.3, 2).toFixed(2); } catch {}
+    await run(FFMPEG, ['-v', 'error', '-y', '-ss', ss, '-i', file, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '4', out]);
+    return fs.existsSync(out) ? out : null;
+  } catch { return null; }
+});
+// a resource dropped on the tab is copied into the right subfolder of the user's folder
+ipcMain.handle('res-add-files', (_e, files) => {
+  const folder = resFolder(); resPrepare(folder);
+  let n = 0;
+  for (const f of files || []) {
+    try {
+      const ext = path.extname(f).slice(1).toLowerCase(); const cat = resCategory('', ext); if (!cat) continue;
+      const sub = cat === 'sonidos' ? RES_SUB.sonidos : cat === 'videos' ? RES_SUB.videos : (ext === 'png' ? RES_SUB.stickers : RES_SUB.memes);
+      let to = path.join(folder, sub, path.basename(f)), i = 2;
+      if (path.resolve(f) === path.resolve(to)) continue;
+      while (fs.existsSync(to)) to = path.join(folder, sub, `${path.basename(f, path.extname(f))} (${i++})${path.extname(f)}`);
+      fs.copyFileSync(f, to); n++;
+    } catch {}
+  }
+  return n;
+});
 ipcMain.handle('display-count', () => screen.getAllDisplays().length);
 ipcMain.handle('waveform', (_e, file, perSec) => new Promise(resolve => {
   const rate = 4000, bucket = Math.max(1, Math.round(rate / perSec));
