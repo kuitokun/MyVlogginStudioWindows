@@ -823,10 +823,10 @@ function toLocalInput(ms){const d=new Date(ms);return`${d.getFullYear()}-${p2(d.
 function stampTimeAt(c,m,local){const base=c.stampBase??m.dt;if(base==null)return null;return base+(m.kind==='video'?Math.floor(local)*1000:0)}
 function drawStamp(c,m,local){
   const ms=stampTimeAt(c,m,local);if(ms==null)return;
-  const W=cv.width,H=cv.height,txt=fmtStamp(ms,c.stampFmt||'dmy-hms'),fs=Math.round(Math.min(W,H)*(c.stampSize??3.6)/100),pad=Math.round(Math.min(W,H)*.04);
+  const W=cv.width,H=cv.height,txt=fmtStamp(ms,c.stampFmt||'dmy-hms'),fs=Math.round(Math.min(W,H)*(c.stampSize??2.6)/100),pad=Math.round(Math.min(W,H)*.04);
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.filter='none';ctx.globalAlpha=1;ctx.font=`500 ${fs}px "JetBrains Mono", ui-monospace, Menlo, monospace`;ctx.textBaseline='alphabetic';ctx.textAlign='left';
-  const mt=ctx.measureText(txt),tw=mt.width,asc=mt.actualBoundingBoxAscent||fs*.75,desc=mt.actualBoundingBoxDescent||fs*.2,pos=c.stampPos||'bl';
-  const x=pos[1]==='l'?pad:W-pad-tw,y=pos[0]==='t'?pad+asc:H-pad-desc,st=c.stampStyle||'dash';
+  const mt=ctx.measureText(txt),tw=mt.width,asc=mt.actualBoundingBoxAscent||fs*.75,desc=mt.actualBoundingBoxDescent||fs*.2,pos=c.stampPos||'tr';
+  const x=pos[1]==='l'?pad:W-pad-tw,y=pos[0]==='t'?pad+asc:H-pad-desc,st=c.stampStyle||'box';
   if(st==='box'){const bx=fs*.4;ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.roundRect?ctx.roundRect(x-bx,y-asc-bx*.7,tw+bx*2,asc+desc+bx*1.4,fs*.2):ctx.rect(x-bx,y-asc-bx*.7,tw+bx*2,asc+desc+bx*1.4);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(txt,x,y)}
   else{ctx.lineJoin='round';ctx.lineWidth=Math.max(2,fs*.18);ctx.strokeStyle='rgba(0,0,0,.8)';ctx.strokeText(txt,x,y);ctx.fillStyle=st==='amber'?'#ffb020':'#ffffff';ctx.fillText(txt,x,y)}
   ctx.restore();
@@ -842,9 +842,9 @@ function stampPanel(c){
     `<label class="f"><span>Hora en el cabezal</span><input type="datetime-local" step="1" data-stampdt="1" value="${cur!=null?toLocalInput(cur):''}"></label>`+
     `<p class="hint" style="margin:0">El reloj avanza con el video. Si lo cambiás, se corrige todo el clip.</p>`+
     seg('Formato','stampFmt',c.stampFmt||'dmy-hms',[['dmy-hms','08/11/26 09:20:37'],['dmy-hm','08/11/26 09:20'],['hms','09:20:37'],['long','8 NOV 09:20:37']])+
-    seg('Posición','stampPos',c.stampPos||'bl',[['tl','↖ Arriba'],['tr','Arriba ↗'],['bl','↙ Abajo'],['br','Abajo ↘']])+
-    seg('Estilo','stampStyle',c.stampStyle||'dash',[['dash','Cámara'],['box','Con fondo'],['amber','Naranja']])+
-    rng('Tamaño','stampSize',c.stampSize??3.6,1.5,9,.1,1,'f1')+
+    seg('Posición','stampPos',c.stampPos||'tr',[['tl','↖ Arriba'],['tr','Arriba ↗'],['bl','↙ Abajo'],['br','Abajo ↘']])+
+    seg('Estilo','stampStyle',c.stampStyle||'box',[['dash','Cámara'],['box','Con fondo'],['amber','Naranja']])+
+    rng('Tamaño','stampSize',c.stampSize??2.6,1.5,9,.1,1,'f1')+
     `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn${typeof IS_MOBILE!=='undefined'?' sm':''}" data-act="stampall">Usar en todos los clips</button>${c.stampBase!=null?`<button class="btn${typeof IS_MOBILE!=='undefined'?' sm':''}" data-act="stampreset">Volver a la hora original</button>`:''}</div>`;
 }
 function stampSetFromInput(c,val){const m=S.media.get(c.mediaId)||{};const ms=Date.parse(val);if(isNaN(ms))return false;const v=infoAt(c,S.time),local=v?v.local:c.in;c.stampBase=ms-(m.kind==='video'?Math.floor(local)*1000:0);return true}
