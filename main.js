@@ -570,7 +570,7 @@ async function splitParts(file, sec) {
 let job = null;
 ipcMain.handle('export-start', (_e, o) => {
   const { inputs, graph } = buildAudio(o.segs, o.total);
-  const Q = { alta: { crf: 18, b: '256k' }, muyalta: { crf: 15, b: '320k' }, maxima: { crf: 12, b: '320k' } }[o.quality] || { crf: 15, b: '320k' };
+  const Q = { redes: { crf: 20, b: '192k', max: '8M' }, alta: { crf: 18, b: '256k' }, muyalta: { crf: 15, b: '320k' }, maxima: { crf: 12, b: '320k' } }[o.quality] || { crf: 15, b: '320k' };
   const big = o.h * o.w > 2560 * 1440;
   const preset = o.quality === 'maxima' ? 'medium' : big ? 'faster' : 'medium';
   const vin = o.raw ? ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${o.w}x${o.h}`, '-framerate', String(o.fps), '-i', '-']
@@ -579,6 +579,8 @@ ipcMain.handle('export-start', (_e, o) => {
     '-filter_complex', `[0:v]scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p[vout];${graph}`, '-map', '[vout]', '-map', '[aout]',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-c:v', 'libx264', '-profile:v', 'high', '-preset', preset, '-crf', String(Q.crf), '-r', String(o.fps),
+    // for social apps: capped bitrate and a short keyframe interval so their re-compression keeps more detail
+    ...(Q.max ? ['-maxrate', Q.max, '-bufsize', '16M', '-g', String(o.fps * 2), '-level', '4.1'] : []),
     // when cutting for stories, put a keyframe exactly at every cut so each part starts clean
     ...(o.split > 0 ? ['-force_key_frames', Array.from({ length: Math.ceil(o.total / splitLen(o.split)) + 1 }, (_, i) => (i * splitLen(o.split)).toFixed(2)).join(',')] : []),
     '-c:a', 'aac', '-b:a', Q.b, '-t', o.total.toFixed(4), '-movflags', '+faststart', o.out];

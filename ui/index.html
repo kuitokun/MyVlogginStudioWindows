@@ -170,6 +170,8 @@ body.resizing,body.resizing *{cursor:inherit!important;user-select:none}
 .f{display:grid;gap:6px}
 .f>span{display:flex;justify-content:space-between;color:var(--muted)}
 .f output{font-family:var(--f-mono);font-size:11px;color:var(--fg);font-variant-numeric:tabular-nums}
+.expgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.expgrid .f{margin:0}
 .f select,.f textarea,.f input[type=text]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:7px 8px;width:100%;box-sizing:border-box}
 .f textarea{resize:vertical;min-height:60px;line-height:1.4}
 input[type=range]{width:100%;accent-color:var(--accent);margin:0}
@@ -380,23 +382,21 @@ kbd{font-family:var(--f-mono);font-size:11px;background:var(--panel3);border:1px
   <div class="sheet" role="dialog" aria-labelledby="expTitle">
     <h2 id="expTitle">Exportar video</h2>
     <div id="expSetup" style="display:grid;gap:14px">
-      <div class="f"><span>Qué exportar</span>
-        <div class="seg" id="expKind"><button data-kind="video" class="on">Video</button><button data-kind="image">Imagen de este cuadro</button></div>
-      </div>
-      <div class="f"><span>Resolución</span>
-        <div class="seg" id="expQ"><button data-q="720">720p</button><button data-q="1080" class="on">1080p</button><button data-q="1440">2K</button><button data-q="2160">4K</button></div>
-      </div>
-      <div class="f" id="expImgRow" hidden><span>Formato de imagen</span>
-        <div class="seg" id="expImgFmt"><button data-ifmt="png" class="on">PNG (sin pérdida)</button><button data-ifmt="jpg">JPG (más liviano)</button></div>
-      </div>
-      <div class="f" id="expFpsRow"><span>Cuadros por segundo</span>
-        <div class="seg" id="expFps"><button data-fps="24">24</button><button data-fps="30" class="on">30</button><button data-fps="60">60</button></div>
-      </div>
-      <div class="f" id="expQualRow"><span>Calidad</span>
-        <div class="seg" id="expQual"><button data-ql="alta">Alta</button><button data-ql="muyalta" class="on">Muy alta</button><button data-ql="maxima">Máxima</button></div>
-      </div>
-      <div class="f" id="expSplitRow"><span>Historias de Instagram</span>
-        <div class="seg" id="expSplit"><button data-split="0" class="on">Un solo video</button><button data-split="60">Cortar cada 1 minuto</button></div>
+      <div class="expgrid">
+      <label class="f"><span>Qué exportar</span>
+        <select id="expKind"><option value="video">Video</option><option value="image">Imagen de este cuadro</option></select></label>
+      <label class="f" id="expPresetRow"><span>Pensado para</span>
+        <select id="expPreset"><option value="custom">Personalizado</option><option value="redes">Redes (Instagram y WhatsApp)</option></select></label>
+      <label class="f"><span>Resolución</span>
+        <select id="expQ"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">2K</option><option value="2160">4K</option></select></label>
+      <label class="f" id="expImgRow" hidden><span>Formato de imagen</span>
+        <select id="expImgFmt"><option value="png">PNG (sin pérdida)</option><option value="jpg">JPG (más liviano)</option></select></label>
+      <label class="f" id="expFpsRow"><span>Cuadros por segundo</span>
+        <select id="expFps"><option value="24">24</option><option value="30" selected>30</option><option value="60">60</option></select></label>
+      <label class="f" id="expQualRow"><span>Calidad</span>
+        <select id="expQual"><option value="alta">Alta</option><option value="muyalta" selected>Muy alta</option><option value="maxima">Máxima</option><option value="redes">Para redes</option></select></label>
+      <label class="f" id="expSplitRow"><span>Historias de Instagram</span>
+        <select id="expSplit"><option value="0">Un solo video</option><option value="60">Cortar cada 1 minuto</option></select></label>
       </div>
       <p id="expNote"></p>
       <div class="btns"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="expGo">Elegir dónde guardar y exportar</button></div>
@@ -1807,18 +1807,27 @@ window.addEventListener('resize',()=>renderTimeline());
 let expSplit=0;try{expSplit=+(localStorage.getItem('mvs-exp-split')||0)}catch(e){}
 let expQ=1080,expFps=30,expQual='muyalta',cancelled=false,lastOut='',expKind='video',expImgFmt='png';const expFrames=new Map();
 try{const q=localStorage.getItem('tijera-quality');if(['alta','muyalta','maxima'].includes(q))expQual=q}catch(e){}
-const QUAL={alta:['Alta','archivos más livianos, ideal para redes'],muyalta:['Muy alta','casi sin pérdida visible, recomendada para YouTube'],maxima:['Máxima','prácticamente igual al original; archivos grandes y exportación más lenta']};
+const QUAL={redes:['Para redes','a la medida de Instagram y WhatsApp: 1080p, 30 fps y un tope de 8 Mbps para que lo compriman lo menos posible'],alta:['Alta','archivos más livianos'],muyalta:['Muy alta','casi sin pérdida visible, recomendada para YouTube'],maxima:['Máxima','prácticamente igual al original; archivos grandes y exportación más lenta']};
 const modal=$('#expModal'),QLBL={720:'720p',1080:'1080p',1440:'2K',2160:'4K'};
 function showStep(s){$('#expSetup').hidden=s!=='setup';$('#expRun').hidden=s!=='run';$('#expDone').hidden=s!=='done'}
 function expDims(){const[w,h]=ASPECTS[S.proj.aspect],k=expQ/Math.min(w,h);return[Math.round(w*k/2)*2,Math.round(h*k/2)*2]}
-function expNote(){const[w,h]=expDims(),N=Math.max(1,Math.round(total()*expFps));$('#expQual').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.ql===expQual));$('#expNote').textContent=`${w} × ${h} px · ${expFps} fps · MP4 (H.264) · ${N} cuadros. Calidad ${QUAL[expQual][0]}: ${QUAL[expQual][1]}. El bitrate se ajusta solo al detalle y movimiento de cada escena, así que las tomas de acción reciben más.`+(expSplit?` Además se guarda en ${Math.max(1,Math.ceil(total()/expSplit-.02))} partes de hasta 1 minuto, listas para subir como historias${S.proj.aspect!=='9:16'?' (para que llenen la pantalla del celu, poné el formato en 9:16)':''}.`:'');$('#expSplit').querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.split===expSplit))}
+function expNote(){const[w,h]=expDims(),N=Math.max(1,Math.round(total()*expFps));expSync();$('#expNote').textContent=`${w} × ${h} px · ${expFps} fps · MP4 (H.264) · ${N} cuadros. Calidad ${QUAL[expQual][0]}: ${QUAL[expQual][1]}. El bitrate se ajusta solo al detalle y movimiento de cada escena, así que las tomas de acción reciben más.`+(expSplit?` Además se guarda en ${Math.max(1,Math.ceil(total()/expSplit-.02))} partes de hasta 1 minuto, listas para subir como historias${S.proj.aspect!=='9:16'?' (para que llenen la pantalla del celu, poné el formato en 9:16)':''}.`:'')+(expPreset==='redes'&&S.proj.aspect!=='9:16'?' Para historias y reels conviene el formato 9:16.':'')}
 const fmtETA=s=>!isFinite(s)?'…':s<60?Math.ceil(s)+' s':Math.floor(s/60)+' min '+String(Math.round(s%60)).padStart(2,'0')+' s';
-$('#exportBtn').addEventListener('click',()=>{setExpKind('video');if(total()<.1){toast('Agregá algo a la línea de tiempo antes de exportar');return}if(pending.size){toast('Esperá a que terminen de prepararse los archivos');return}setPlaying(false);showStep('setup');expNote();modal.hidden=false});
+$('#exportBtn').addEventListener('click',()=>{if(expPreset==='redes'&&expCustom)({expQ,expFps,expQual}=expCustom);expPreset='custom';expCustom=null;if(expQual==='redes')expQual='muyalta';setExpKind('video');if(total()<.1){toast('Agregá algo a la línea de tiempo antes de exportar');return}if(pending.size){toast('Esperá a que terminen de prepararse los archivos');return}setPlaying(false);showStep('setup');expNote();modal.hidden=false});
 modal.addEventListener('click',e=>{if(e.target.closest('[data-close]'))modal.hidden=true});
-$('#expQ').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(!b)return;expQ=+b.dataset.q;$('#expQ').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));expNote()});
-$('#expQual').addEventListener('click',e=>{const b=e.target.closest('[data-ql]');if(!b)return;expQual=b.dataset.ql;try{localStorage.setItem('tijera-quality',expQual)}catch(err){}expNote()});
-$('#expSplit').addEventListener('click',e=>{const b=e.target.closest('[data-split]');if(!b)return;expSplit=+b.dataset.split;try{localStorage.setItem('mvs-exp-split',String(expSplit))}catch(_){}expNote()});
-$('#expFps').addEventListener('click',e=>{const b=e.target.closest('[data-fps]');if(!b)return;expFps=+b.dataset.fps;$('#expFps').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));expNote()});
+// dropdowns: each change updates the summary; touching resolution, fps or quality by hand goes back to "Personalizado"
+let expPreset='custom',expCustom=null;
+function expSync(){const set=(id,v)=>{const el=$(id);if(el&&el.value!==String(v))el.value=String(v)};set('#expQ',expQ);set('#expFps',expFps);set('#expQual',expQual);set('#expSplit',expSplit);set('#expPreset',expPreset);set('#expKind',expKind);set('#expImgFmt',expImgFmt)}
+function expCheckPreset(){if(expPreset==='redes'&&!(expQ===1080&&expFps===30&&expQual==='redes')){expPreset='custom';expCustom=null}}
+$('#expPreset').addEventListener('change',e=>{const v=e.target.value;
+  if(v==='redes'){expCustom={expQ,expFps,expQual};expQ=1080;expFps=30;expQual='redes'}
+  else if(expCustom){({expQ,expFps,expQual}=expCustom);expCustom=null}
+  else if(expQual==='redes')expQual='muyalta';
+  expPreset=v;expNote()});
+$('#expQ').addEventListener('change',e=>{expQ=+e.target.value;expCheckPreset();expNote()});
+$('#expFps').addEventListener('change',e=>{expFps=+e.target.value;expCheckPreset();expNote()});
+$('#expQual').addEventListener('change',e=>{expQual=e.target.value;if(expQual!=='redes'){try{localStorage.setItem('tijera-quality',expQual)}catch(err){}}expCheckPreset();expNote()});
+$('#expSplit').addEventListener('change',e=>{expSplit=+e.target.value;try{localStorage.setItem('mvs-exp-split',String(expSplit))}catch(_){}expNote()});
 function waitFrame(el,t){
   if(el.readyState>=2&&!el.seeking&&Math.abs(el.currentTime-t)<1e-4)return Promise.resolve();
   return new Promise(res=>{let done=false;const fin=()=>{if(!done){done=true;clearTimeout(to);res()}};const to=setTimeout(fin,5000);el.addEventListener('seeked',fin,{once:true});el.currentTime=t});
@@ -1830,11 +1839,11 @@ function audioSegments(){
   return segs;
 }
 function endExport(){S.exporting=false;SCALE=baseScale();applyAspect()}
-function setExpKind(k){expKind=k;$('#expKind').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));
-  const img=k==='image';$('#expImgRow').hidden=!img;$('#expFpsRow').hidden=img;$('#expQualRow').hidden=img;$('#expSplitRow').hidden=img;
+function setExpKind(k){expKind=k;
+  const img=k==='image';$('#expImgRow').hidden=!img;$('#expFpsRow').hidden=img;$('#expQualRow').hidden=img;$('#expSplitRow').hidden=img;$('#expPresetRow').hidden=img;
   $('#expTitle').textContent=img?'Exportar imagen':'Exportar video';$('#expGo').textContent=img?'Elegir dónde guardar la imagen':'Elegir dónde guardar y exportar';expNote()}
-$('#expKind').addEventListener('click',e=>{const b=e.target.closest('[data-kind]');if(b)setExpKind(b.dataset.kind)});
-$('#expImgFmt').addEventListener('click',e=>{const b=e.target.closest('[data-ifmt]');if(!b)return;expImgFmt=b.dataset.ifmt;$('#expImgFmt').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))});
+$('#expKind').addEventListener('change',e=>setExpKind(e.target.value));
+$('#expImgFmt').addEventListener('change',e=>{expImgFmt=e.target.value});
 $('#stillBtn').addEventListener('click',()=>{if(total()<.1){toast('Agregá algo a la línea de tiempo primero');return}setPlaying(false);setExpKind('image');showStep('setup');modal.hidden=false});
 // one frame, read from the original file at full resolution, with every edit, filter and text applied
 async function exportStill(){
