@@ -436,6 +436,7 @@ function fmtShort(t){const m=Math.floor(t/60),s=t%60;return m+':'+(s<10?'0':'')+
 const fmtSec=t=>(Math.round(t*10)/10).toFixed(1)+' s';
 const vdur=c=>(c.out-c.in)/c.speed;
 const asp=c=>c.speed||1;
+const keepP=c=>c.keepPitch!==0&&c.keepPitch!==false; // when sped up, voices keep their normal pitch unless the clip says otherwise
 const adur=c=>(c.out-c.in)/asp(c);
 const clipVol=c=>c.muted||c.detached?0:c.volume;
 function videoTotal(){let T=0;for(const c of S.proj.video)T=Math.max(T,(c.start||0)+vdur(c));return T}
@@ -678,12 +679,13 @@ function applyAspect(){const[w,h]=ASPECTS[S.proj.aspect];cv.width=Math.round(w*S
 /* ---------- playback sync ---------- */
 function syncMedia(){
   const act=new Map();
-  for(const v of videosAt(S.time)){const m=S.media.get(v.clip.mediaId);if(m&&m.kind==='video'){let f=1;const c=v.clip;if(c.aFadeIn>0)f=Math.min(f,v.lt/c.aFadeIn);if(c.aFadeOut>0)f=Math.min(f,(v.dur-v.lt)/c.aFadeOut);act.set(m.id,{local:v.local,rate:c.speed,vol:clipVol(c)*clamp(f,0,1)})}}
-  for(const a of S.proj.audio){const lt=S.time-a.start,d=adur(a);if(lt>=0&&lt<d){let f=1;if(a.fadeIn>0)f=Math.min(f,lt/a.fadeIn);if(a.fadeOut>0)f=Math.min(f,(d-lt)/a.fadeOut);act.set(a.mediaId,{local:a.in+lt*asp(a),rate:asp(a),vol:(a.muted?0:a.volume)*clamp(f,0,1)})}}
+  for(const v of videosAt(S.time)){const m=S.media.get(v.clip.mediaId);if(m&&m.kind==='video'){let f=1;const c=v.clip;if(c.aFadeIn>0)f=Math.min(f,v.lt/c.aFadeIn);if(c.aFadeOut>0)f=Math.min(f,(v.dur-v.lt)/c.aFadeOut);act.set(m.id,{local:v.local,rate:c.speed,keep:keepP(c),vol:clipVol(c)*clamp(f,0,1)})}}
+  for(const a of S.proj.audio){const lt=S.time-a.start,d=adur(a);if(lt>=0&&lt<d){let f=1;if(a.fadeIn>0)f=Math.min(f,lt/a.fadeIn);if(a.fadeOut>0)f=Math.min(f,(d-lt)/a.fadeOut);act.set(a.mediaId,{local:a.in+lt*asp(a),rate:asp(a),keep:keepP(a),vol:(a.muted?0:a.volume)*clamp(f,0,1)})}}
   for(const m of S.media.values()){
     if(!m.el)continue;const el=m.el,a=act.get(m.id);
     if(!a){if(!el.paused)el.pause();continue}
     setVol(m,a.vol);
+    if(el.preservesPitch!==a.keep)el.preservesPitch=a.keep;
     if(S.playing){
       if(Math.abs(el.playbackRate-a.rate)>.001)el.playbackRate=clamp(a.rate,.0625,16);
       if(Math.abs(el.currentTime-a.local)>.3&&!el.seeking)el.currentTime=a.local;
@@ -1463,7 +1465,7 @@ function videoPanel(c){
   if(on('ajustes')){
   h+=`<div class="sec"><div class="st">Tamaño y posición</div>`+rng('Tamaño','size',c.size??1,5,400,1,100,'pct')+`<div class="row2">`+rng('Horizontal','posX',c.posX??.5,-50,150,1,100,'pct')+rng('Vertical','posY',c.posY??.5,-50,150,1,100,'pct')+`</div><div class="row2">`+rng('Rotación','rot',c.rot||0,-180,180,1,1,'deg')+rng('Opacidad','opacity',c.opacity??1,0,100,1,100,'pct')+`</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" data-act="rotl" title="Girar 90° a la izquierda">↺ Girar 90°</button><button class="btn" data-act="rotr" title="Girar 90° a la derecha">↻ Girar 90°</button></div><p class="hint" style="margin:0">También podés arrastrarlo en la vista previa y achicarlo o agrandarlo desde las esquinas.</p><div><button class="btn" data-act="resetxf">Restablecer tamaño y posición</button></div></div>`;
   h+=`<div class="sec"><div class="st">${isV?'Velocidad':'Duración'}</div>`;
-  if(isV){h+=seg('Velocidad','speed',c.speed,[[.5,'0.5x'],[1,'1x'],[1.5,'1.5x'],[2,'2x'],[3,'3x']],true)+rng('Velocidad exacta','speed',c.speed,.25,4,.05,1,'x')}
+  if(isV){h+=seg('Velocidad','speed',c.speed,[[.5,'0.5x'],[1,'1x'],[1.5,'1.5x'],[2,'2x'],[3,'3x']],true)+rng('Velocidad exacta','speed',c.speed,.25,4,.05,1,'x')+(m.hasAudio?seg('Voz al cambiar la velocidad','keepPitch',keepP(c)?1:0,[[1,'Tono normal'],[0,'Aguda / grave']],true):'')}
   else h+=rng('Duración','_dur',c.out-c.in,.5,30,.1,1,'s');
   h+=`</div>`;
   h+=`<div class="sec"><div class="st">Encuadre</div>`+seg('Encaje','fit',c.fit,[['contain','Ajustar'],['cover','Rellenar'],['blur','Fondo borroso']])+rng('Recorte','scale',c.scale,100,300,1,100,'pct')+`</div>`;
@@ -1520,6 +1522,7 @@ function audioPanel(a){
   const m=S.media.get(a.mediaId)||{},d=adur(a),fm=+Math.min(10,d*.9).toFixed(1);
   let h=`<h3>Audio</h3><p class="sub">${esc(m.name||'')} · ${fmtSec(d)}${asp(a)!==1?' · '+(+asp(a).toFixed(2))+'x':''}</p>`;
   h+=`<div class="sec"><div class="st">Volumen</div>`+muteSeg('muted',a.muted)+rng('Volumen','volume',a.volume,0,200,1,100,'pct')+`</div>`;
+  if(asp(a)!==1)h+=`<div class="sec"><div class="st">Velocidad</div>`+seg('Voz al cambiar la velocidad','keepPitch',keepP(a)?1:0,[[1,'Tono normal'],[0,'Aguda / grave']],true)+`</div>`;
   h+=`<div class="sec"><div class="st">Fundidos</div><div class="row2">`+rng('Entrada','fadeIn',a.fadeIn||0,0,fm,.1,1,'s')+rng('Salida','fadeOut',a.fadeOut||0,0,fm,.1,1,'s')+`</div><p class="hint" style="margin:0">También podés arrastrar los círculos blancos del clip en la línea de tiempo.</p></div>`;
   return h+acts();
 }
@@ -1528,7 +1531,7 @@ async function detachAudio(){
   let am=[...S.media.values()].find(x=>x.fromVideo&&x.path===m.path);
   if(!am){try{const el=await loadEl('audio',m.src);await fixDuration(el);am={id:uid('m'),kind:'audio',name:'Audio · '+m.name,path:m.path,src:m.src,el,hasAudio:true,fromVideo:true,duration:el.duration,wave:''};route(am);S.media.set(am.id,am);loadWave(am)}catch(e){toast('No se pudo separar el audio');return}}
   const prev=snap(),start=c.start;
-  const a={id:uid('a'),track:0,mediaId:am.id,start,in:c.in,out:c.out,speed:c.speed,volume:c.volume,muted:!!c.muted,fadeIn:c.aFadeIn||0,fadeOut:c.aFadeOut||0};
+  const a={id:uid('a'),track:0,mediaId:am.id,start,in:c.in,out:c.out,speed:c.speed,volume:c.volume,muted:!!c.muted,keepPitch:keepP(c)?1:0,fadeIn:c.aFadeIn||0,fadeOut:c.aFadeOut||0};
   c.detached=true;S.proj.audio.push(a);S.sel={type:'audio',id:a.id};commit(prev);renderTimeline();renderInsp();
   toast('Audio separado: ahora está en la pista de audio');
 }
@@ -1809,8 +1812,8 @@ function waitFrame(el,t){
 }
 function audioSegments(){
   const segs=[];let acc=0;
-  for(const c of S.proj.video){const m=S.media.get(c.mediaId),d=vdur(c);acc=c.start;if(m&&m.kind==='video'&&m.hasAudio&&clipVol(c)>0)segs.push({path:m.path,in:c.in,out:c.out,speed:c.speed,start:acc,volume:c.volume,fadeIn:c.aFadeIn||0,fadeOut:c.aFadeOut||0});acc+=d}
-  for(const a of S.proj.audio){const m=S.media.get(a.mediaId);if(m&&a.volume>0&&!a.muted)segs.push({path:m.path,in:a.in,out:a.out,speed:asp(a),start:a.start,volume:a.volume,fadeIn:a.fadeIn||0,fadeOut:a.fadeOut||0})}
+  for(const c of S.proj.video){const m=S.media.get(c.mediaId),d=vdur(c);acc=c.start;if(m&&m.kind==='video'&&m.hasAudio&&clipVol(c)>0)segs.push({path:m.path,in:c.in,out:c.out,speed:c.speed,keep:keepP(c),start:acc,volume:c.volume,fadeIn:c.aFadeIn||0,fadeOut:c.aFadeOut||0});acc+=d}
+  for(const a of S.proj.audio){const m=S.media.get(a.mediaId);if(m&&a.volume>0&&!a.muted)segs.push({path:m.path,in:a.in,out:a.out,speed:asp(a),keep:keepP(a),start:a.start,volume:a.volume,fadeIn:a.fadeIn||0,fadeOut:a.fadeOut||0})}
   return segs;
 }
 function endExport(){S.exporting=false;SCALE=baseScale();applyAspect()}

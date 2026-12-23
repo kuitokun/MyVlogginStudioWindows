@@ -524,7 +524,8 @@ function buildAudio(segs, total) {
     const k = i + 1;
     const d = len / s.speed;
     let f = `[${k}:a:0]asetpts=PTS-STARTPTS,atrim=end=${len.toFixed(4)},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo`;
-    for (const t of tempoChain(s.speed)) f += `,atempo=${t}`;
+    if (s.keep === false && Math.abs(s.speed - 1) > 1e-4) f += `,asetrate=${Math.round(48000 * s.speed)},aresample=48000`; // chipmunk / deep voice on purpose
+    else for (const t of tempoChain(s.speed)) f += `,atempo=${t}`; // normal pitch
     f += `,volume=${s.volume.toFixed(3)}`;
     if (s.fadeIn > 0) f += `,afade=t=in:st=0:d=${s.fadeIn.toFixed(3)}`;
     if (s.fadeOut > 0) f += `,afade=t=out:st=${Math.max(0, d - s.fadeOut).toFixed(3)}:d=${s.fadeOut.toFixed(3)}`;
