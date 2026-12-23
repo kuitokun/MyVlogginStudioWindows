@@ -351,7 +351,7 @@ kbd{font-family:var(--f-mono);font-size:11px;background:var(--panel3);border:1px
       <button class="btn" id="packBtn" title="Quitar todos los espacios vacíos entre clips de video"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h6M15 12h6M7 8l3 4-3 4M17 8l-3 4 3 4"/></svg>Juntar clips</button>
       <button class="btn" id="addTextBtn" title="Agregar texto (T)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Texto</button>
       <div class="addtrk" role="group" aria-label="Agregar pista">Pista<button type="button" data-addtrk="video" title="Agregar una pista de video">+ Video</button><button type="button" data-addtrk="text" title="Agregar una pista de texto">+ Texto</button><button type="button" data-addtrk="audio" title="Agregar una pista de audio">+ Audio</button></div>
-      <div class="zoom"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/></svg><input type="range" id="zoomIn" min="15" max="300" value="70" aria-label="Zoom de la línea de tiempo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/></svg><button class="btn" id="fitBtn" title="Ajustar a la pantalla">Ajustar</button></div>
+      <div class="zoom"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/></svg><input type="range" id="zoomIn" min="0" max="1000" value="700" aria-label="Zoom de la línea de tiempo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/></svg><button class="btn" id="fitBtn" title="Ajustar a la pantalla">Ajustar</button></div>
     </div>
     <div class="tlscroll" id="tlScroll">
       <div id="tlInner">
@@ -510,6 +510,8 @@ function thumbOf(src,w,h){const c=document.createElement('canvas');c.width=192;c
 function waveImg(ab){const d=ab.getChannelData(0),W=800,H=60,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='rgba(255,255,255,.75)';const step=Math.floor(d.length/W)||1;for(let i=0;i<W;i++){let mx=0;for(let j=i*step;j<(i+1)*step&&j<d.length;j+=8){const v=Math.abs(d[j]);if(v>mx)mx=v}const h=Math.max(1,mx*H);x.fillRect(i,(H-h)/2,1,h)}return c.toDataURL()}
 const once=(el,ev)=>new Promise(r=>el.addEventListener(ev,r,{once:true}));
 async function fixDuration(el){if(isFinite(el.duration))return;el.currentTime=1e101;await once(el,'durationchange');el.currentTime=0}
+// the player sometimes reads a shorter length on long camera files; FFprobe reads the real one
+const realDur=(el,info)=>{const pd=info&&info.duration>0?info.duration:0,ed=isFinite(el.duration)?el.duration:0;return pd&&Math.abs(pd-ed)>1?Math.max(pd,ed):(ed||pd)};
 
 const VID=['mp4','mov','m4v','mkv','webm','avi','mts','m2ts','lrf','insv','gif'],IMG=['jpg','jpeg','png','webp','bmp','tif','tiff'],AUD=['mp3','m4a','aac','wav','ogg','opus','flac'];
 const mediaURL=p=>'app://local/media?p='+encodeURIComponent(p);
@@ -551,12 +553,12 @@ async function importPath(p,forcedId,forceKind){
   if(kind==='video'&&!info.v)kind='audio';
   if(!kind)throw new Error('tipo');
   let src=p;
-  if(forceKind==='audio'&&kind==='video'){if(needsProxy('video',info))src=await convert(p,name,'video',info.duration);const el=await loadEl('audio',src);await fixDuration(el);const m={id,kind:'audio',name,path:p,src,el,hasAudio:true,fromVideo:true,duration:el.duration,wave:''};route(m);loadWave(m);return m}
+  if(forceKind==='audio'&&kind==='video'){if(needsProxy('video',info))src=await convert(p,name,'video',info.duration);const el=await loadEl('audio',src);await fixDuration(el);const m={id,kind:'audio',name,path:p,src,el,hasAudio:true,fromVideo:true,duration:realDur(el,info),wave:''};route(m);loadWave(m);return m}
   if(needsProxy(kind,info))src=await convert(p,name,kind,info.duration);
   if(kind==='video'){
     let el;try{el=await loadEl('video',src)}catch(e){if(src!==p)throw e;src=await convert(p,name,'video',info.duration);el=await loadEl('video',src)}
     await fixDuration(el);
-    const m={id,kind,name,path:p,src,el,dt:DT.dt,dtSrc:DT.src,hasAudio:!!info.a,duration:el.duration,w:el.videoWidth,h:el.videoHeight,thumb:''};
+    const m={id,kind,name,path:p,src,el,dt:DT.dt,dtSrc:DT.src,hasAudio:!!info.a,duration:realDur(el,info),w:el.videoWidth,h:el.videoHeight,thumb:''};
     route(m);
     el.addEventListener('seeked',()=>{try{m.thumb=thumbOf(el,m.w,m.h)}catch(e){}renderLib();renderTimeline();renderInsp()},{once:true});
     el.currentTime=Math.min(.5,el.duration/3);
@@ -564,7 +566,7 @@ async function importPath(p,forcedId,forceKind){
   }
   let el;try{el=await loadEl('audio',src)}catch(e){if(src!==p)throw e;src=await convert(p,name,'audio',info.duration);el=await loadEl('audio',src)}
   await fixDuration(el);
-  const m={id,kind:'audio',name,path:p,src,el,hasAudio:true,duration:el.duration,wave:''};route(m);
+  const m={id,kind:'audio',name,path:p,src,el,hasAudio:true,duration:realDur(el,info),wave:''};route(m);
   loadWave(m);
   return m;
 }
@@ -923,7 +925,7 @@ function updPlayhead(){
 
 /* ---------- timeline ---------- */
 function lanes(arr,s,e){const sorted=[...arr].sort((a,b)=>s(a)-s(b));const ends=[],map=new Map();for(const c of sorted){let l=ends.findIndex(x=>x<=s(c)+1e-6);if(l<0){l=ends.length;ends.push(0)}ends[l]=e(c);map.set(c.id,l)}return{map,count:Math.max(1,ends.length)}}
-function pickStep(){for(const c of[.25,.5,1,2,5,10,15,30,60,120,300])if(c*S.zoom>=64)return c;return 600}
+function pickStep(){for(const c of[.25,.5,1,2,5,10,15,30,60,120,300,600,900,1800,3600])if(c*S.zoom>=64)return c;return 7200}
 function renderTimeline(){
   const Z=S.zoom,T=total(),span=Math.max(T+8,($('#tlScroll').clientWidth-LBL)/Z);
   $('#tlInner').style.width=(LBL+span*Z)+'px';
@@ -1025,8 +1027,14 @@ function scrub(e){
   window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);
 }
 $('#tlScroll').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZoom(S.zoom*(e.deltaY<0?1.12:1/1.12))}},{passive:false});
-function setZoom(z){S.zoom=clamp(z,15,300);$('#zoomIn').value=S.zoom;renderTimeline()}
-$('#zoomIn').addEventListener('input',e=>setZoom(+e.target.value));
+// zoom goes from a whole hour on screen (0.2 px per second) to frame-level detail (300 px per second);
+// the slider is logarithmic so every part of it is useful, and the playhead stays put while zooming
+const ZMIN=.2,ZMAX=300;
+const zToSlider=z=>Math.round(1000*Math.log(z/ZMIN)/Math.log(ZMAX/ZMIN)),sliderToZ=v=>ZMIN*Math.pow(ZMAX/ZMIN,v/1000);
+function setZoom(z){const sc=$('#tlScroll'),old=S.zoom,px=LBL+S.time*old-sc.scrollLeft;S.zoom=clamp(z,ZMIN,ZMAX);$('#zoomIn').value=zToSlider(S.zoom);renderTimeline();
+  if(px>=LBL&&px<=sc.clientWidth)sc.scrollLeft=Math.max(0,LBL+S.time*S.zoom-px)}
+$('#zoomIn').addEventListener('input',e=>setZoom(sliderToZ(+e.target.value)));
+$('#zoomIn').value=zToSlider(S.zoom);
 $('#fitBtn').addEventListener('click',()=>{const w=$('#tlScroll').clientWidth-LBL-30;setZoom(w/Math.max(1,total()));$('#tlScroll').scrollLeft=0});
 
 /* drop media onto timeline */
@@ -1529,7 +1537,7 @@ function audioPanel(a){
 async function detachAudio(){
   const c=getSel();if(!c||S.sel.type!=='video')return;const m=S.media.get(c.mediaId);if(!m||!m.hasAudio||c.detached)return;
   let am=[...S.media.values()].find(x=>x.fromVideo&&x.path===m.path);
-  if(!am){try{const el=await loadEl('audio',m.src);await fixDuration(el);am={id:uid('m'),kind:'audio',name:'Audio · '+m.name,path:m.path,src:m.src,el,hasAudio:true,fromVideo:true,duration:el.duration,wave:''};route(am);S.media.set(am.id,am);loadWave(am)}catch(e){toast('No se pudo separar el audio');return}}
+  if(!am){try{const el=await loadEl('audio',m.src);await fixDuration(el);am={id:uid('m'),kind:'audio',name:'Audio · '+m.name,path:m.path,src:m.src,el,hasAudio:true,fromVideo:true,duration:Math.max(isFinite(el.duration)?el.duration:0,m.duration||0),wave:''};route(am);S.media.set(am.id,am);loadWave(am)}catch(e){toast('No se pudo separar el audio');return}}
   const prev=snap(),start=c.start;
   const a={id:uid('a'),track:0,mediaId:am.id,start,in:c.in,out:c.out,speed:c.speed,volume:c.volume,muted:!!c.muted,keepPitch:keepP(c)?1:0,fadeIn:c.aFadeIn||0,fadeOut:c.aFadeOut||0};
   c.detached=true;S.proj.audio.push(a);S.sel={type:'audio',id:a.id};commit(prev);renderTimeline();renderInsp();

@@ -243,19 +243,35 @@ function runProxy(e, file, kind, duration, out, tmp, method) {
     });
   });
 }
+async function mediaDur(f) {
+  try { const j = JSON.parse(await run(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', f])); return parseFloat(j.format.duration) || 0; } catch { return 0; }
+}
 ipcMain.handle('proxy', async (e, file, kind, duration) => {
   const st = fs.statSync(file);
   const key = crypto.createHash('sha1').update(file + '|' + st.size + '|' + st.mtimeMs + '|v4').digest('hex').slice(0, 16);
   const ext = kind === 'audio' ? '.m4a' : kind === 'image' ? '.png' : '.mp4';
   const out = path.join(cacheDir(), key + ext);
-  if (fs.existsSync(out)) return out;
+  if (fs.existsSync(out)) {
+    // a copy that came out shorter than the original (cut short by a crash or a driver problem) is made again
+    if (kind === 'image' || !(duration > 0) || await mediaDur(out) >= duration - Math.max(2, duration * 0.01)) return out;
+    try { fs.unlinkSync(out); } catch {}
+    logCrash('converted copy was shorter than the original, making it again: ' + file);
+  }
   if (running.has(out)) return running.get(out);
   const tmp = out + '.part' + ext;
   const job = (async () => {
     const methods = kind === 'video' ? await proxyMethods() : ['cpu'];
     let last;
     for (const m of methods) {
-      try { e.sender.send('proxy-method', file, m); return await runProxy(e, file, kind, duration, out, tmp, m); }
+      try {
+        e.sender.send('proxy-method', file, m);
+        const r = await runProxy(e, file, kind, duration, out, tmp, m);
+        if (kind !== 'image' && duration > 0 && m !== methods[methods.length - 1]) {
+          const d = await mediaDur(r);
+          if (d < duration - Math.max(2, duration * 0.01)) { try { fs.unlinkSync(r); } catch {} throw new Error(`copia incompleta (${d.toFixed(1)} de ${duration.toFixed(1)} s)`); }
+        }
+        return r;
+      }
       catch (err) {
         if (String(err.message) === 'cancelado') throw err;
         last = err;
