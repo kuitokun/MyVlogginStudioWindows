@@ -395,6 +395,9 @@ kbd{font-family:var(--f-mono);font-size:11px;background:var(--panel3);border:1px
       <div class="f" id="expQualRow"><span>Calidad</span>
         <div class="seg" id="expQual"><button data-ql="alta">Alta</button><button data-ql="muyalta" class="on">Muy alta</button><button data-ql="maxima">Máxima</button></div>
       </div>
+      <div class="f" id="expSplitRow"><span>Historias de Instagram</span>
+        <div class="seg" id="expSplit"><button data-split="0" class="on">Un solo video</button><button data-split="60">Cortar cada 1 minuto</button></div>
+      </div>
       <p id="expNote"></p>
       <div class="btns"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="expGo">Elegir dónde guardar y exportar</button></div>
     </div>
@@ -1801,18 +1804,20 @@ let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('sh
 window.addEventListener('resize',()=>renderTimeline());
 
 /* ---------- export (frame by frame through FFmpeg) ---------- */
+let expSplit=0;try{expSplit=+(localStorage.getItem('mvs-exp-split')||0)}catch(e){}
 let expQ=1080,expFps=30,expQual='muyalta',cancelled=false,lastOut='',expKind='video',expImgFmt='png';const expFrames=new Map();
 try{const q=localStorage.getItem('tijera-quality');if(['alta','muyalta','maxima'].includes(q))expQual=q}catch(e){}
 const QUAL={alta:['Alta','archivos más livianos, ideal para redes'],muyalta:['Muy alta','casi sin pérdida visible, recomendada para YouTube'],maxima:['Máxima','prácticamente igual al original; archivos grandes y exportación más lenta']};
 const modal=$('#expModal'),QLBL={720:'720p',1080:'1080p',1440:'2K',2160:'4K'};
 function showStep(s){$('#expSetup').hidden=s!=='setup';$('#expRun').hidden=s!=='run';$('#expDone').hidden=s!=='done'}
 function expDims(){const[w,h]=ASPECTS[S.proj.aspect],k=expQ/Math.min(w,h);return[Math.round(w*k/2)*2,Math.round(h*k/2)*2]}
-function expNote(){const[w,h]=expDims(),N=Math.max(1,Math.round(total()*expFps));$('#expQual').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.ql===expQual));$('#expNote').textContent=`${w} × ${h} px · ${expFps} fps · MP4 (H.264) · ${N} cuadros. Calidad ${QUAL[expQual][0]}: ${QUAL[expQual][1]}. El bitrate se ajusta solo al detalle y movimiento de cada escena, así que las tomas de acción reciben más.`}
+function expNote(){const[w,h]=expDims(),N=Math.max(1,Math.round(total()*expFps));$('#expQual').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.ql===expQual));$('#expNote').textContent=`${w} × ${h} px · ${expFps} fps · MP4 (H.264) · ${N} cuadros. Calidad ${QUAL[expQual][0]}: ${QUAL[expQual][1]}. El bitrate se ajusta solo al detalle y movimiento de cada escena, así que las tomas de acción reciben más.`+(expSplit?` Además se guarda en ${Math.max(1,Math.ceil(total()/expSplit-.02))} partes de hasta 1 minuto, listas para subir como historias${S.proj.aspect!=='9:16'?' (para que llenen la pantalla del celu, poné el formato en 9:16)':''}.`:'');$('#expSplit').querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.split===expSplit))}
 const fmtETA=s=>!isFinite(s)?'…':s<60?Math.ceil(s)+' s':Math.floor(s/60)+' min '+String(Math.round(s%60)).padStart(2,'0')+' s';
 $('#exportBtn').addEventListener('click',()=>{setExpKind('video');if(total()<.1){toast('Agregá algo a la línea de tiempo antes de exportar');return}if(pending.size){toast('Esperá a que terminen de prepararse los archivos');return}setPlaying(false);showStep('setup');expNote();modal.hidden=false});
 modal.addEventListener('click',e=>{if(e.target.closest('[data-close]'))modal.hidden=true});
 $('#expQ').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(!b)return;expQ=+b.dataset.q;$('#expQ').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));expNote()});
 $('#expQual').addEventListener('click',e=>{const b=e.target.closest('[data-ql]');if(!b)return;expQual=b.dataset.ql;try{localStorage.setItem('tijera-quality',expQual)}catch(err){}expNote()});
+$('#expSplit').addEventListener('click',e=>{const b=e.target.closest('[data-split]');if(!b)return;expSplit=+b.dataset.split;try{localStorage.setItem('mvs-exp-split',String(expSplit))}catch(_){}expNote()});
 $('#expFps').addEventListener('click',e=>{const b=e.target.closest('[data-fps]');if(!b)return;expFps=+b.dataset.fps;$('#expFps').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));expNote()});
 function waitFrame(el,t){
   if(el.readyState>=2&&!el.seeking&&Math.abs(el.currentTime-t)<1e-4)return Promise.resolve();
@@ -1826,7 +1831,7 @@ function audioSegments(){
 }
 function endExport(){S.exporting=false;SCALE=baseScale();applyAspect()}
 function setExpKind(k){expKind=k;$('#expKind').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.kind===k));
-  const img=k==='image';$('#expImgRow').hidden=!img;$('#expFpsRow').hidden=img;$('#expQualRow').hidden=img;
+  const img=k==='image';$('#expImgRow').hidden=!img;$('#expFpsRow').hidden=img;$('#expQualRow').hidden=img;$('#expSplitRow').hidden=img;
   $('#expTitle').textContent=img?'Exportar imagen':'Exportar video';$('#expGo').textContent=img?'Elegir dónde guardar la imagen':'Elegir dónde guardar y exportar';expNote()}
 $('#expKind').addEventListener('click',e=>{const b=e.target.closest('[data-kind]');if(b)setExpKind(b.dataset.kind)});
 $('#expImgFmt').addEventListener('click',e=>{const b=e.target.closest('[data-ifmt]');if(!b)return;expImgFmt=b.dataset.ifmt;$('#expImgFmt').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))});
@@ -1867,7 +1872,7 @@ $('#expGo').addEventListener('click',async()=>{
   S.exporting=true;cancelled=false;cv.width=w;cv.height=h;SCALE=w/ASPECTS[S.proj.aspect][0];
   $('#expBar').style.width='0%';$('#expTime').textContent='Preparando…';showStep('run');
   const raw=expQual!=='alta';
-  await desk.exportStart({out,w,h,fps,total:N/fps,segs:audioSegments(),quality:expQual,raw});
+  await desk.exportStart({out,w,h,fps,total:N/fps,segs:audioSegments(),quality:expQual,raw,split:expSplit});
   const t0=performance.now();let failed=false;const readers=new Map();
   try{
     for(let i=0;i<N;i++){
@@ -1895,6 +1900,8 @@ $('#expGo').addEventListener('click',async()=>{
   lastOut=r.path;$('#expVideo').src=mediaURL(r.path)+'&t='+Date.now();
   const mb=r.size/1048576;
   $('#expInfo').textContent=`${QLBL[expQ]} (${w} × ${h}) · ${fps} fps · Calidad ${QUAL[expQual][0]} · Bitrate promedio ${r.mbps>=10?Math.round(r.mbps):r.mbps.toFixed(1)} Mbps · ${mb>=1024?(mb/1024).toFixed(2)+' GB':Math.round(mb)+' MB'} · ${fmtETA((performance.now()-t0)/1000)} de exportación`;
+  if(r.parts&&r.parts.length)$('#expInfo').textContent+=` · Cortado en ${r.parts.length} partes para historias (están en la misma carpeta: “… parte 01”, “… parte 02”…)`;
+  else if(expSplit&&r.partsError)$('#expInfo').textContent+=' · No se pudo cortar en partes: el video completo sí quedó guardado.';
   $('#expPath').textContent=r.path;showStep('done');
 });
 $('#expCancel').addEventListener('click',()=>{cancelled=true});

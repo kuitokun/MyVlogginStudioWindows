@@ -555,6 +555,18 @@ function buildAudio(segs, total) {
   return { inputs, graph };
 }
 
+// Instagram stories take up to 60 s: parts are a hair under that so none gets trimmed
+const splitLen = sec => (sec >= 60 ? sec - 0.1 : sec).toFixed(2);
+// cut a hair before each forced keyframe so rounding never pushes a cut to the next one
+const cutTimes = (_f, sec) => { const L = +splitLen(sec), out = []; for (let t = L; t < 36000; t += L) out.push((t - 0.03).toFixed(2)); return out.slice(0, 600).join(','); };
+async function splitParts(file, sec) {
+  const dir = path.dirname(file), base = path.basename(file, path.extname(file));
+  const pattern = path.join(dir, `${base} - parte %02d.mp4`);
+  for (const f of fs.readdirSync(dir)) if (f.startsWith(base + ' - parte ') && f.endsWith('.mp4')) { try { fs.unlinkSync(path.join(dir, f)); } catch {} }
+  await run(FFMPEG, ['-v', 'error', '-y', '-i', file, '-map', '0', '-c', 'copy', '-f', 'segment', '-segment_times', cutTimes(file, sec),
+    '-reset_timestamps', '1', '-segment_start_number', '1', '-segment_format', 'mp4', '-segment_format_options', 'movflags=+faststart', pattern]);
+  return fs.readdirSync(dir).filter(f => f.startsWith(base + ' - parte ') && f.endsWith('.mp4')).sort().map(f => path.join(dir, f));
+}
 let job = null;
 ipcMain.handle('export-start', (_e, o) => {
   const { inputs, graph } = buildAudio(o.segs, o.total);
@@ -567,9 +579,11 @@ ipcMain.handle('export-start', (_e, o) => {
     '-filter_complex', `[0:v]scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p[vout];${graph}`, '-map', '[vout]', '-map', '[aout]',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-c:v', 'libx264', '-profile:v', 'high', '-preset', preset, '-crf', String(Q.crf), '-r', String(o.fps),
+    // when cutting for stories, put a keyframe exactly at every cut so each part starts clean
+    ...(o.split > 0 ? ['-force_key_frames', Array.from({ length: Math.ceil(o.total / splitLen(o.split)) + 1 }, (_, i) => (i * splitLen(o.split)).toFixed(2)).join(',')] : []),
     '-c:a', 'aac', '-b:a', Q.b, '-t', o.total.toFixed(4), '-movflags', '+faststart', o.out];
   const p = spawn(FFMPEG, args, { windowsHide: true });
-  job = { p, err: '', out: o.out, total: o.total, done: new Promise(r => p.on('close', code => r(code))) };
+  job = { p, err: '', out: o.out, total: o.total, split: o.split > 0 ? o.split : 0, done: new Promise(r => p.on('close', code => r(code))) };
   p.stderr.on('data', d => { job && (job.err = (job.err + d).slice(-3000)); });
   p.stdin.on('error', () => {});
   return true;
@@ -586,6 +600,9 @@ ipcMain.handle('export-end', async () => {
   const code = await job.done;
   let size = 0; try { size = fs.statSync(job.out).size; } catch {}
   const r = { ok: code === 0, path: job.out, size, mbps: job.total > 0 ? size * 8 / job.total / 1e6 : 0, error: code === 0 ? '' : job.err.slice(-600) };
+  if (code === 0 && job.split && job.total > job.split + 0.5) {
+    try { r.parts = await splitParts(job.out, job.split); } catch (e) { r.partsError = String(e.message || e).slice(-300); }
+  }
   job = null;
   return r;
 });
